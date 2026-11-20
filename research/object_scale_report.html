@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Object Size Shift</title>
+<script src="plotly.min.js"></script>
+<style>
+:root { --bg:#fcfcfb; --fg:#1b1b1a; --muted:#5f5e5a; --line:#e4e3df; --code:#f1f0ec; --acc:#2a78d6; --card:#ffffff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; } }
+:root[data-theme="dark"] { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; }
+body { background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+  max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:1.6em; margin-bottom:.3em; } h2 { font-size:1.2em; margin-top:2em; border-bottom:1px solid var(--line); padding-bottom:.2em; }
+a { color:var(--acc); } code { background:var(--code); padding:1px 4px; border-radius:3px; font-size:.9em; }
+table { border-collapse:collapse; margin:.8em 0; font-size:.85em; display:block; overflow-x:auto; }
+th, td { border:1px solid var(--line); padding:3px 7px; text-align:left; white-space:nowrap; }
+th { background:var(--code); }
+figure { margin:1.4em 0; } figure > div { background:#fff; border-radius:4px; overflow-x:auto; }
+figcaption { color:var(--muted); font-size:.87em; margin-top:.4em; }
+.key { border-left:3px solid var(--acc); padding:.2em .9em; margin:1em 0; }
+</style></head><body>
+<h1>Object size shift on SmolVLA: can FiLM-z recover a scaled target object? (LIBERO-Object)</h1>
+<p>Follow-up to the <a href="smolvla_film_ablation.html">FiLM ablation</a>. The target object is scaled by s at test time;
+does z = 0 degrade, does a grid-picked z recover it, and does the best z move with s (adaptation manifold)?</p>
+
+<h2>Takeaways</h2>
+<!--takeaways-->
+
+<h2>Setup</h2>
+<ul>
+<li><b>Shift</b> (<code>research/object_scale.py</code>): the task's target HOPE object is scaled uniformly by s about its
+  body origin (visual mesh, collision boxes, sites); density / s³ keeps the mass. The init states are LIBERO's, with the
+  target's z shifted so its lowest collision point stays where it was (the stock init states start objects up to 3.5 cm
+  inside the floor; the 10 settle steps push them out, for every s alike). Everything else in the scene is unchanged. s = 1.0
+  through this path is bitwise identical to the stock env (t7, 12 episodes).</li>
+<li><b>Sizes</b> s ∈ {0.7, 0.8, …, 1.3}. Gripper opening (8 cm) stays above the target's width: milk 5.6 cm × 1.3 = 7.3 cm;
+  cream cheese and butter boxes are 2–4 cm.</li>
+<li><b>Tasks</b>: t7 milk (z = 0 held-out 0.42 at s = 1), plus t1 cream cheese or t6 butter (near ceiling at s = 1), picked
+  by the pilot.</li>
+<li><b>Pilot</b>: z = 0 on held-out inits 10–39 × 2 noise reps (n = 60) for every (task, s). Selection rule
+  (<code>experiments/libero/object_scale/select.py</code>): retention r(s) = rate(s) / rate(1); eligible sizes have
+  0.2 ≤ r ≤ 0.6; per task up to 3 (closest to 1 below and above, then the next closest); second task = t1 or t6 with
+  eligible sizes and the larger mean drop.</li>
+<li><b>Injection</b>: the FiLM-ablation base, R′ d8: split FiLM with γ on the token-normalized x̂, layers 7, 15, 23, 31,
+  α = 0.3 (γ axes 0–3, β axes 8–11). t7 s = 1 reuses the film_split grids and held-outs.</li>
+<li><b>Per (task, s)</b>: closed-loop axis grid c ∈ {±0.5, ±1, ±2} on inits 0–7; held-out (inits 10–39 × 2, paired with
+  the pilot's z = 0 at the same s) of the best γ cell and the best β cell; and the s = 1 picks re-run at s (transfer).</li>
+<li>Machine: local RTX 4090 laptop, B = 12 (<code>experiments/libero/object_scale/local.sh</code>). Figures
+  <code>research/plot_object_scale.py</code>.</li>
+</ul>
+
+<h2>Scenes</h2>
+<figure><!--fig:scenes--><figcaption>Agent view (policy image, cropped) after the settle steps, init 0, per task and s.</figcaption></figure>
+
+<h2>z = 0 pilot</h2>
+<figure><!--fig:pilot--><figcaption>Left: z = 0 held-out success (n = 60, Wilson 95% CI). Right: retention vs s = 1; grey
+band = selection band, open circles = selected sizes.</figcaption></figure>
+
+<h2>Grids</h2>
+<figure><!--fig:grids--><figcaption>Grid success (8 inits) per axis and c; the c = 0 column is z = 0 on the same inits.</figcaption></figure>
+<figure><!--fig:landscape--><figcaption>Pearson r between the 48-cell grid profiles of two sizes: high = the same z cells
+work at both sizes.</figcaption></figure>
+
+<h2>Held-out</h2>
+<figure><!--fig:held--><figcaption>Held-out success (n = 60, Wilson 95% CI) vs s: z = 0, the best γ / β cell of the grid at
+that s, and the s = 1 picks re-run at s (×).</figcaption></figure>
+<!--fig:summary-->
+<p>Cells: pick key (axis, c), held-out rate, wins/losses vs z = 0 on the same (init, rep) pairs, sign-test p if &lt; 0.05.</p>
+</body></html>
