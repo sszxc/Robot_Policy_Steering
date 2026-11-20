@@ -15,6 +15,7 @@ from lerobot.scripts.lerobot_eval import rollout
 from lerobot.utils.random_utils import set_seed
 
 from platforms.paths import output_path
+from research import object_scale
 from research.evaluation.provenance import record
 
 
@@ -27,6 +28,8 @@ def add_args(parser):
     parser.add_argument("--sync-envs", action="store_true", help="SyncVectorEnv (debugging)")
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--object-scale", type=float, default=None,
+                        help="scaled target object (python -m research.object_scale prepares it first)")
 
 
 def new_run_dir(args, name):
@@ -52,7 +55,14 @@ def load(args):
     # Workers share imports via forkserver preload and return freed sim memory: ~1.4 vs 2.2 GB/env, same results
     os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", str(64 << 20))
     os.environ.setdefault("MALLOC_ARENA_MAX", "2")
-    mp.set_forkserver_preload(["lerobot.envs.libero"])
+    preload = ["lerobot.envs.libero"]
+    if args.object_scale is not None:  # workers import object_scale, which activates from the env var
+        d = object_scale.prep_dir(args.suite, args.task_id, args.object_scale)
+        assert (d / "check.json").exists(), f"not prepared: {d}"
+        os.environ[object_scale.ENV] = str(d)
+        object_scale.activate(d)
+        preload.append("research.object_scale")
+    mp.set_forkserver_preload(preload)
     env = make_env(env_cfg, n_envs=args.batch_size, use_async_envs=not args.sync_envs)
     env = env[args.suite][args.task_id]
     if hasattr(env, "_ensure"):  # lerobot's lazy async wrapper has no set_attr
