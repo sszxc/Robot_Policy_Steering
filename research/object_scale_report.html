@@ -22,7 +22,26 @@ figcaption { color:var(--muted); font-size:.87em; margin-top:.4em; }
 does z = 0 degrade, does a grid-picked z recover it, and does the best z move with s (adaptation manifold)?</p>
 
 <h2>Takeaways</h2>
-<!--takeaways-->
+<div class="key"><ul>
+<li><b>The shift is task-specific.</b> z = 0 on the milk (t7) is very size-sensitive: smaller is easier (26 / 60 at s = 1,
+  45–49 / 60 at 0.7–0.9), larger fails (10, 5, 0 / 60 at 1.1, 1.2, 1.3; the videos show the carton knocked over or the
+  gripper hovering above it). Cream cheese (t1) drops only at s ≥ 1.2 (49 → 36, 34 / 60), butter (t6) only at s = 0.7
+  (56 → 42 / 60).</li>
+<li><b>A grid-picked z recovers part of the drop.</b> Held-out, paired with z = 0 at the same s: t7 s = 1.1 0.17 → 0.58
+  (γ and β picks, 28 / 3 W/L), above the s = 1 z = 0 rate (0.43); t7 s = 1.2 0.08 → 0.30 (β; the γ pick, 0.10, is a
+  winner's-curse pick of the 8-init grid); t1 s = 1.3 0.57 → 0.77 (β) / 0.72 (γ), back to its s = 1 z = 0 level (0.82).
+  Steering lifts the t7 curve (best β 0.90, 0.58, 0.30 at s = 1, 1.1, 1.2) but does not close the size gap.</li>
+<li><b>The best z mostly does not move with s: the s = 1 β pick transfers.</b> Re-run at s, it does as well as the pick
+  re-searched at s: t7 a09 c +0.5 is the best β at s = 1 and 1.1 and gives 0.32 at 1.2 (own pick 0.30); t1 a08 c −0.5
+  gives 0.80 at 1.3 (own pick a08 c −1.0, 0.77), although at t1 s = 1 it is no better than z = 0 (0.88 vs 0.82). The s = 1
+  γ picks transfer worse (t7 1.1: 0.42 vs 0.58 for the same axis at c −1.0; t1 1.3: 0.50, no gain). In this range z
+  acts as a reusable success booster more than an s-specific adaptation; the larger steps picked at larger s (t7 γ, t1 β)
+  are not backed by the held-out.</li>
+<li><b>Grid landscapes</b>: t1 s = 1 vs 1.3 r = 0.92 (the same cells work); t7 r = 0.44 (1 vs 1.1), 0.21 (1 vs 1.2),
+  0.66 (1.1 vs 1.2): at the larger sizes most cells fall to near zero and only a few β cells still help.</li>
+<li>Caveats: the rule picked one shifted size, the other two were added by hand (Setup); grid picks carry a winner's
+  curse, so only the held-out rates (n = 60, paired) count as evidence; s &lt; 1 was not steered (z = 0 already improves).</li>
+</ul></div>
 
 <h2>Setup</h2>
 <ul>
@@ -33,8 +52,8 @@ does z = 0 degrade, does a grid-picked z recover it, and does the best z move wi
   through this path is bitwise identical to the stock env (t7, 12 episodes).</li>
 <li><b>Sizes</b> s ∈ {0.7, 0.8, …, 1.3}. Gripper opening (8 cm) stays above the target's width: milk 5.6 cm × 1.3 = 7.3 cm;
   cream cheese and butter boxes are 2–4 cm.</li>
-<li><b>Tasks</b>: t7 milk (z = 0 held-out 0.42 at s = 1), plus t1 cream cheese or t6 butter (near ceiling at s = 1), picked
-  by the pilot.</li>
+<li><b>Tasks</b>: t7 milk (z = 0 held-out 0.42 at s = 1), plus t1 cream cheese (0.82 at s = 1; added by hand, see Pilot). t6 butter
+  was piloted only.</li>
 <li><b>Pilot</b>: z = 0 on held-out inits 10–39 × 2 noise reps (n = 60) for every (task, s). Selection rule
   (<code>experiments/libero/object_scale/select.py</code>): retention r(s) = rate(s) / rate(1); eligible sizes have
   0.2 ≤ r ≤ 0.6; per task up to 3 (closest to 1 below and above, then the next closest); second task = t1 or t6 with
