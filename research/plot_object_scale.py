@@ -6,12 +6,15 @@ python -m research.plot_object_scale out/libero/smolvla/object_scale out/libero/
     --out out/object-scale-figs --template research/object_scale_report.html --page docs/results/smolvla_object_scale.html
 """
 import argparse
+import base64
+import io
 import json
 from pathlib import Path
 
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+from PIL import Image
 from scipy.stats import binomtest
 
 from platforms.paths import output_path
@@ -93,7 +96,10 @@ def fig_scenes(out, tasks):
         for c, s in enumerate(S):
             v = output_path("libero", "object_scale", "prep", f"libero_object-t{t}-s{s:.2f}", "view.npz")
             if v.exists():
-                fig.add_trace(go.Image(z=np.load(v)["agent0"][40:200, 0:200]), r + 1, c + 1)
+                buf = io.BytesIO()
+                Image.fromarray(np.load(v)["agent0"][40:200, 0:200]).save(buf, "png")
+                fig.add_trace(go.Image(source="data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()),
+                              r + 1, c + 1)
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
     fig.update_layout(**{**pt.LAYOUT, "height": 170 * len(tasks) + 60, "margin": dict(l=10, r=10, t=40, b=10)})
