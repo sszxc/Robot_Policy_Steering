@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What each z axis does</title>
+<script src="plotly.min.js"></script>
+<style>
+:root { --bg:#fcfcfb; --fg:#1b1b1a; --muted:#5f5e5a; --line:#e4e3df; --code:#f1f0ec; --acc:#2a78d6; --card:#ffffff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; } }
+:root[data-theme="dark"] { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; }
+body { background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+  max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:1.6em; margin-bottom:.3em; } h2 { font-size:1.2em; margin-top:2em; border-bottom:1px solid var(--line); padding-bottom:.2em; }
+a { color:var(--acc); } code { background:var(--code); padding:1px 4px; border-radius:3px; font-size:.9em; }
+table { border-collapse:collapse; margin:.8em 0; font-size:.85em; display:block; overflow-x:auto; }
+th, td { border:1px solid var(--line); padding:3px 7px; text-align:left; }
+th { background:var(--code); }
+figure { margin:1.4em 0; } figure > div { background:#fff; border-radius:4px; overflow-x:auto; }
+figcaption { color:var(--muted); font-size:.87em; margin-top:.4em; }
+.key { border-left:3px solid var(--acc); padding:.2em .9em; margin:1em 0; }
+details { margin:1em 0; } summary { cursor:pointer; color:var(--muted); }
+</style></head><body>
+<h1>What does each FiLM-z axis do? Behavioural sensitivity of SmolVLA's z (LIBERO-Object t0 / t7)</h1>
+<p>Can we read the 8 z axes of the current injection (R′: split FiLM, γ on x̂, layers 7/15/23/31, d = 8; axes γ0–γ3,
+β0–β3) as behaviour knobs, such as "move the grasp along x" or "change the gripper"? Existing data only: closed-loop axis grids
+(8 inits × c ∈ ±0.5, ±1, ±2), the open-loop ∂a/∂z, and the t7 held-out picks. No new rollouts.</p>
+
+<h2>Takeaways</h2>
+<div class="key"><ul>
+<li><b>Yes, mostly as position knobs, and they are not aligned with x / y / z one-to-one.</b> 20–23 of 80 (axis, metric) cells per task
+  shift reliably (p &lt; 0.01; ≈ 1 expected by chance). The cleanest: <b>β3 ≈ "grasp further −y"</b> (−5.7 / −4.6 cm per unit c,
+  t0 / t7); <b>β1 ≈ "grasp at −x −y, a bit higher"</b> (x −4.2 / −3.3, y −3.6 / −4.0, z +1.5 / +2.4 cm per c). The other axes
+  each move 2–5 quantities at once. The 8 axes span about 4 independent behaviour directions (participation ratio 4.1 / 4.6).</li>
+<li><b>No axis controls the gripper opening.</b> The open-loop gripper command moves at most 0.4 σ of its flow-noise spread while the gripper is open (0.7 σ for β0 on t7 while it is closed; position axes reach 1.5 σ);
+  the gripper effects show up as <i>whether the first close is empty</i> and <i>when it happens</i>. At z = 0, 54% / 56% of
+  first closes grab nothing, and the hand closes 4.6 / 1.9 cm too far in +x (t0 / t7).</li>
+<li><b>The good picks fix the first grasp.</b> t7 held-out (n = 60, inits not in the grid): β1 c +0.5 moves the first close
+  −2.0 ± 0.4 cm in x, +1.0 ± 0.5 cm up, and cuts empty first closes by 0.42 ± 0.14 (success +0.47). The same signature appears at object
+  size s = 1.1. The grid slope predicted x, z and the empty-close rate; it also predicted a 2 cm shift in −y, which did not hold out.
+  γ2 c −0.5 helps a different way: it closes 5 steps earlier and rotates the wrist 3.7° without moving the grasp point.</li>
+<li><b>Open loop predicts closed loop.</b> The per-step push of the executed action is tiny (≤ 0.16 cm/step per c, at most 1.5× the
+  flow-noise spread), but the policy does not correct it: across the 24 (axis, direction) pairs, grasp shift ≈ g × push with g = 46 / 29 steps
+  (r = 0.80 / 0.63), about the length of the approach. So the cheap ∂a/∂z already tells which way an axis moves the hand.</li>
+<li><b>Linear only near z = 0.</b> Within |c| ≤ 1 the responses are roughly monotone. Beyond that, many are one-sided:
+  on t0, β1 moves the grasp in y a lot for c &lt; 0 but hardly for c &gt; 0, and β3 slows the t7 approach only for c &lt; 0.
+  The slopes summarize behaviour near z = 0; they are not a global linear map.</li>
+<li><b>The meaning transfers across tasks.</b> The open-loop push of each axis is nearly the same on t0 and t7 (cos 0.82–1.0).
+  The closed-loop profiles agree for β1, γ2, β2, β3 (cos 0.80–0.94), less for γ1 (0.61) and β0 (0.39), and not for γ3 (0.07).</li>
+</ul></div>
+
+<h2>Behaviour: hand paths along one axis</h2>
+<figure><!--fig:paths--><figcaption>End-effector paths for one init, z = 0 (grey) and c = −2 … +2 along the axis with the largest
+grasp-position shift per task (blue = negative c, red = positive). Diamonds = first close; black = target object and basket start.
+Drag to rotate.</figcaption></figure>
+
+<h2>Closed-loop sensitivity: axis → behaviour</h2>
+<figure><!--fig:closed--><figcaption>Slope of each metric against c, paired with z = 0 of the same init (c ∈ ±0.5, ±1; mean over 8
+inits), in units of the metric's z = 0 noise σ (reps with a different flow-noise seed). ● p &lt; 0.01, · p &lt; 0.05 (t over inits).
+Hover for the raw slope.</figcaption></figure>
+<figure><!--fig:dict--><figcaption>The same as a dictionary: significant shifts per unit c (p &lt; 0.01), strongest first.</figcaption></figure>
+<figure><!--fig:dose--><figcaption>The six strongest (axis, metric) pairs (at most 2 per axis) over the full c range, both tasks, in z = 0
+noise σ (mean ± SE over 8 inits; hover for raw units). Grey band = what 8 z = 0 reruns differ by (95%).</figcaption></figure>
+
+<h2>Open loop: what the executed action does</h2>
+<figure><!--fig:open--><figcaption>Mean ∂a₀/∂c of the executed action (n_action_steps = 1) on saved policy inputs, split by gripper
+state; colour = in units of the flow-noise spread of a₀ at z = 0; cell text = sign consistency |mean| / RMS over inputs
+(1 = same sign everywhere). dx–dz in cm/step, rotation and gripper in env action units.</figcaption></figure>
+<figure><!--fig:ol_cl--><figcaption>Each point = one axis × one direction: open-loop push (gripper open) vs closed-loop shift of the
+first-close position (± SE). Dotted: shift = g · push.</figcaption></figure>
+<figure><!--fig:cross--><figcaption>Does an axis mean the same on both tasks? Cosine between its t0 and t7 profiles (open loop: 7
+action channels; closed loop: 10 metrics, both noise-standardized).</figcaption></figure>
+
+<h2>Held-out picks: what the good z does</h2>
+<figure><!--fig:held--><figcaption>t7 held-out picks (inits 10–39 × 2, n = 60), paired with z = 0 at the same object size s; in units of the
+s = 1 noise σ, 95% CI. Diamonds = grid slope × c (inits 0–7), the prediction for the s = 1 picks.</figcaption></figure>
+
+<details><summary>Method and caveats</summary>
+<ul>
+<li><b>Metrics</b> (per episode, from the saved eef xyz, axis-angle and finger width): first close = first step where the
+  finger width drops 6 mm below its start value; grasp x / y / z = eef minus the target object's start position at that step
+  (<code>research/scene.py</code>); wrist yaw at that step; approach speed = mean eef step length before it; first close empty =
+  width &lt; 1 cm within 20 steps; close attempts = number of closing onsets; rise after close = max eef height over the next 60
+  steps minus the height at the close; success.</li>
+<li><b>Closed-loop slope</b>: per init, least squares of Δ (vs z = 0 of the same init, same flow-noise seed) on c through 0,
+  over c ∈ ±0.5, ±1 (±2 often breaks the behaviour; see the dose curves); then mean ± SE over the 8 inits. Because c is symmetric,
+  an outlier z = 0 reference cancels. σ = RMS of the same Δ between z = 0 reruns (film_split zero-t*: 8 inits × reps 1–7 vs rep 0).</li>
+<li><b>Open loop</b>: central difference at |δz| = 1 on 96 saved inputs (film_split openloop-t*-split-in), step 0 of the chunk only
+  (SmolVLA-LIBERO runs n_action_steps = 1). Actions are converted to env units and xyz to cm/step with Δeef ≈ a·W fit on the z = 0
+  episodes (0.62 / 1.18 / 0.88 cm per action unit for x / y / z, world-aligned).</li>
+<li>Caveats: 8 inits per grid cell; 160 tests in all, so expect about 2 false ● cells. The t0 first-close time is heavy-tailed at
+  z = 0 (sometimes hovers 100+ steps), which washes out its colour. The γ axes act on the token-normalized x̂ ("γ·x̂"). Release / place
+  metrics were dropped: LIBERO flags success before the gripper reopens. Held-out signatures exist for t7 only (t0 has no held-out z = 0 with saved states).</li>
+<li>Reproduce: <code>python -m research.plot_z_semantics out/libero/smolvla/film_split out/libero/smolvla/object_scale
+  out/libero/smolvla/semantic --out out/z-semantics-figs --template research/z_semantics_report.html --page
+  docs/results/smolvla_z_semantics.html</code></li>
+</ul></details>
+</body></html>
