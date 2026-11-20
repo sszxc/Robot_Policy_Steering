@@ -38,7 +38,10 @@ does z = 0 degrade, does a grid-picked z recover it, and does the best z move wi
 <li><b>Pilot</b>: z = 0 on held-out inits 10–39 × 2 noise reps (n = 60) for every (task, s). Selection rule
   (<code>experiments/libero/object_scale/select.py</code>): retention r(s) = rate(s) / rate(1); eligible sizes have
   0.2 ≤ r ≤ 0.6; per task up to 3 (closest to 1 below and above, then the next closest); second task = t1 or t6 with
-  eligible sizes and the larger mean drop.</li>
+  eligible sizes and the larger mean drop. The rule picked only t7 s = 1.1 and no second task (t1 and t6 keep
+  r ≥ 0.69 at every s). Added by hand: t7 s = 1.2 (r = 0.19, 5 / 60, missing the band by under one episode; a second
+  shifted point for t7) and t1 s = 1.3 (34 / 60 vs 49 / 60 at s = 1, Fisher p = 0.005; inside the absolute 20–60% band
+  first planned; t1 has the larger mean drop of t1 / t6), with t1's s = 1 cell for the transfer.</li>
 <li><b>Injection</b>: the FiLM-ablation base, R′ d8: split FiLM with γ on the token-normalized x̂, layers 7, 15, 23, 31,
   α = 0.3 (γ axes 0–3, β axes 8–11). t7 s = 1 reuses the film_split grids and held-outs.</li>
 <li><b>Per (task, s)</b>: closed-loop axis grid c ∈ {±0.5, ±1, ±2} on inits 0–7; held-out (inits 10–39 × 2, paired with
@@ -52,7 +55,7 @@ does z = 0 degrade, does a grid-picked z recover it, and does the best z move wi
 
 <h2>z = 0 pilot</h2>
 <figure><!--fig:pilot--><figcaption>Left: z = 0 held-out success (n = 60, Wilson 95% CI). Right: retention vs s = 1; grey
-band = selection band, open circles = selected sizes.</figcaption></figure>
+band = selection band; open circles = sizes picked by the rule, open diamonds = sizes added by hand.</figcaption></figure>
 
 <h2>Grids</h2>
 <figure><!--fig:grids--><figcaption>Grid success (8 inits) per axis and c; the c = 0 column is z = 0 on the same inits.</figcaption></figure>

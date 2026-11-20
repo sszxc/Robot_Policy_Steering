@@ -79,8 +79,13 @@ def grid(t, s):
 
 
 def plan():
+    """{task: sizes run, incl. 1.0} from G/select.txt (rule picks in select.json; extra lines added by hand)."""
     sel = json.loads((G / "select.json").read_text()) if (G / "select.json").exists() else {"plan": {}}
-    return {int(t): [1.0] + v for t, v in sel["plan"].items()}, sel
+    lines = (G / "select.txt").read_text().split() if (G / "select.txt").exists() else []
+    P = {}
+    for t, s in zip(lines[::2], lines[1::2]):
+        P.setdefault(int(t), {1.0}).add(float(s))
+    return {t: sorted(v) for t, v in P.items()}, sel
 
 
 def picks():
@@ -107,7 +112,7 @@ def fig_scenes(out, tasks):
     pt.save(fig, out, "scenes")
 
 
-def fig_pilot(out, tasks, sel):
+def fig_pilot(out, tasks, sel, P):
     fig = make_subplots(1, 2, subplot_titles=["z=0 held-out success (inits 10–39 × 2)", "retention rate(s) / rate(1)"])
     for i, t in enumerate(tasks):
         col = ["#2a78d6", "#eb6834", "#1baf7a"][i]
@@ -125,10 +130,12 @@ def fig_pilot(out, tasks, sel):
         base = ys[xs.index(1.0)] if 1.0 in xs else np.nan
         fig.add_trace(go.Scatter(x=xs, y=[y / base for y in ys], mode="lines+markers", line_color=col,
                                  legendgroup=str(t), showlegend=False), 1, 2)
-        chosen = sel.get("plan", {}).get(str(t), [])
-        fig.add_trace(go.Scatter(x=chosen, y=[ys[xs.index(s)] / base for s in chosen if s in xs], mode="markers",
-                                 marker=dict(symbol="circle-open", size=16, color=col, line_width=2),
-                                 legendgroup=str(t), showlegend=False, hoverinfo="skip"), 1, 2)
+        rule = sel.get("plan", {}).get(str(t), [])
+        for sym, ch in (("circle-open", rule), ("diamond-open", [s for s in P.get(t, []) if s != 1.0 and s not in rule])):
+            ch = [s for s in ch if s in xs]
+            fig.add_trace(go.Scatter(x=ch, y=[ys[xs.index(s)] / base for s in ch], mode="markers",
+                                     marker=dict(symbol=sym, size=16, color=col, line_width=2),
+                                     legendgroup=str(t), showlegend=False, hoverinfo="skip"), 1, 2)
     fig.add_hrect(y0=0.2, y1=0.6, fillcolor="#8a8984", opacity=0.12, line_width=0, row=1, col=2)
     fig.update_xaxes(title="object scale s", tickvals=S)
     fig.update_yaxes(range=[-0.03, 1.05], row=1, col=1)
@@ -238,7 +245,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     P, sel = plan()
     fig_scenes(args.out, (7, 1, 6))
-    fig_pilot(args.out, (7, 1, 6), sel)
+    fig_pilot(args.out, (7, 1, 6), sel, P)
     if P:
         fig_grids(args.out, P)
         fig_held(args.out, P)
