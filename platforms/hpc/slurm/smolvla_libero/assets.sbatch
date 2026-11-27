@@ -45,11 +45,11 @@ print('LIBERO assets:', path)
 PY
 
 # hf-libero hardcodes ~/.cache/libero/assets. The symlink keeps the data on scratch.
-mkdir -p /home/xzhan742/.cache/libero
-if [[ -e /home/xzhan742/.cache/libero/assets || -L /home/xzhan742/.cache/libero/assets ]]; then
-  [[ "$(readlink -f /home/xzhan742/.cache/libero/assets)" == "$ASSETS" ]]
+mkdir -p $HOME/.cache/libero
+if [[ -e $HOME/.cache/libero/assets || -L $HOME/.cache/libero/assets ]]; then
+  [[ "$(readlink -f $HOME/.cache/libero/assets)" == "$ASSETS" ]]
 else
-  ln -s "$ASSETS" /home/xzhan742/.cache/libero/assets
+  ln -s "$ASSETS" $HOME/.cache/libero/assets
 fi
 if [[ ! -f "$LIBERO_CONFIG_PATH/config.yaml" ]]; then
   mkdir -p "$LIBERO_CONFIG_PATH"

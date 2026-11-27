@@ -2,7 +2,7 @@
 
 A chain = (init, repeat). Every candidate z of a chain runs on the same K flow-noise seeds
 (seed + init + 1000 * (repeat * K + k), as research.run reps); candidate 0 is z = 0. --method vlm asks
-a VLM in context (history + frames of the last candidate; --text-only: history only), cem samples Gaussian generations.
+a VLM in context (history + frames of the last candidate; --text-only: history only), cem samples Gaussian generations, random draws every candidate from the first CEM generation's Gaussian and ignores the history.
 Chains share the env batch and stop at K/K success or --budget candidates. Re-running into the
 same --output-dir resumes from the chain logs.
 """
@@ -28,7 +28,7 @@ from research.inject import INJECT
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     rollout.add_args(parser)
-    parser.add_argument("--method", choices=["vlm", "cem"], required=True)
+    parser.add_argument("--method", choices=["vlm", "cem", "random"], required=True)
     parser.add_argument("--inits", default="0", help="comma list of init state ids")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--rep-start", type=int, default=0)
@@ -106,6 +106,26 @@ def cem_propose(args, chain):
     n_done = len(chain.cands) - g * args.cem_pop
     n = min(args.cem_pop, chain.budget - g * args.cem_pop)
     return [(z, {"source": "cem", "gen": g}) for z in Z[n_done:n]]
+
+
+# ---------- random ----------
+
+def random_propose(args, chain):
+    """It proposes the next candidate for one chain."""
+    # if the chain has no candidates, the first one is z_base (or z_0)
+    if not chain.cands:
+        # [0,0,0,0,0,0,0,0] (8,)
+        return [(np.zeros(args.dim), {"source": "zero"})]
+    rng = np.random.default_rng([args.seed, chain.init, chain.rep, len(chain.cands), 1])
+    # collect every z already tried in this chain, so a repreat can be detected.
+    seen = {tuple(c["z"]) for c in chain.cands}
+    # draw a next z candidate for a standard Gaussian (mean 0, std 1) and scale by args.cem_sigma to have 0.5 std
+    # quantize and args.box clips each entry to [-1.5, 1.5]
+    z = quantize(args.cem_sigma * rng.standard_normal(args.dim), args.box)
+    # if the vector z was already tried, draw again a new one
+    while tuple(z.tolist()) in seen:
+        z = quantize(args.cem_sigma * rng.standard_normal(args.dim), args.box)
+    return [(z, {"source": "random"})]
 
 
 # ---------- VLM ----------
@@ -272,6 +292,8 @@ def main():
         t0 = time.time()
         if args.method == "vlm":
             props = list(pool.map(lambda c: vlm_propose(args, c, task, T, out), active))
+        elif args.method == "random":
+            props = [random_propose(args, c) for c in active]
         else:
             props = [cem_propose(args, c) for c in active]
         t_prop = time.time() - t0
