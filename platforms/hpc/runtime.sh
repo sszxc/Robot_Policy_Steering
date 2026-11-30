@@ -3,7 +3,7 @@
 RPS_REPO_ROOT="${RPS_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 export RPS_REPO_ROOT
 export RPS_DATA_ROOT="${RPS_DATA_ROOT:-/scratch/xzhan742/thesis}"
-export RPS_OUTPUT_ROOT="${RPS_OUTPUT_ROOT:-$RPS_DATA_ROOT/results}"
+export RPS_OUTPUT_ROOT="${RPS_OUTPUT_ROOT:-/scratch/xzhan742/rss}"  # all results; pre-2026-12 runs: $RPS_DATA_ROOT/results
 export RPS_PYTHON_ENV="${RPS_PYTHON_ENV:-$RPS_DATA_ROOT/envs/smolvla-libero-py312-v3}"
 cd "$RPS_REPO_ROOT"
 

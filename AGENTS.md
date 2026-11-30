@@ -20,6 +20,7 @@ There's a remote supercomputer available for use. Start with `docs/ASU_Sol_HPC_q
 Repo root: ~/Coding/thesis
 Use Python env: /scratch/xzhan742/thesis/envs/smolvla-libero-py312-v3
 Data root: /scratch/xzhan742/thesis
+Results root: /scratch/xzhan742/rss (all experiment outputs and Slurm logs; runs before 2026-12 are in /scratch/xzhan742/thesis/results)
 Note that remote resources are precious. Please make the most of the resources you've requested, especially the GPU VRAM.
 
 # Code Structure

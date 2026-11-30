@@ -12,8 +12,8 @@
 #SBATCH --time=01:00:00
 #SBATCH --export=NONE
 #SBATCH --chdir=/home/xzhan742/Coding/thesis
-#SBATCH --output=/scratch/xzhan742/thesis/logs/%x-%j.out
-#SBATCH --error=/scratch/xzhan742/thesis/logs/%x-%j.err
+#SBATCH --output=/scratch/xzhan742/rss/logs/%x-%j.out
+#SBATCH --error=/scratch/xzhan742/rss/logs/%x-%j.err
 
 set -euo pipefail
 source "${RPS_REPO_ROOT:-$PWD}/platforms/hpc/runtime.sh"

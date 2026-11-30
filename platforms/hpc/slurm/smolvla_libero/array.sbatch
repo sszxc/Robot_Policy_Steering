@@ -13,8 +13,8 @@
 #SBATCH --array=0-9%2
 #SBATCH --export=NONE
 #SBATCH --chdir=/home/xzhan742/Coding/thesis
-#SBATCH --output=/scratch/xzhan742/thesis/logs/%x-%A_%a.out
-#SBATCH --error=/scratch/xzhan742/thesis/logs/%x-%A_%a.err
+#SBATCH --output=/scratch/xzhan742/rss/logs/%x-%A_%a.out
+#SBATCH --error=/scratch/xzhan742/rss/logs/%x-%A_%a.err
 
 set -euo pipefail
 source "${RPS_REPO_ROOT:-$PWD}/platforms/hpc/runtime.sh"
