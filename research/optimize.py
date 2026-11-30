@@ -3,6 +3,8 @@
 A chain = (init, repeat). Every candidate z of a chain runs on the same K flow-noise seeds
 (seed + init + 1000 * (repeat * K + k), as research.run reps); candidate 0 is z = 0. --method vlm asks
 a VLM in context (history + frames of the last candidate; --text-only: history only), cem samples Gaussian generations.
+--feedback numeric / vision: the VLM sees all K rollouts of the last candidate (unlabeled frames) and writes a free
+note shown back in its history; numeric also shows R per candidate, vision gives no score at all.
 Chains share the env batch and stop at K/K success or --budget candidates. Re-running into the
 same --output-dir resumes from the chain logs.
 """
@@ -51,6 +53,8 @@ def parse_args():
     parser.add_argument("--view-every", type=int, default=5, help="capture policy images every N steps")
     parser.add_argument("--perm", action="store_true", help="per-chain random signed permutation between the optimizer's z and the policy's")
     parser.add_argument("--text-only", action="store_true", help="vlm without rollout images (history text only)")
+    parser.add_argument("--feedback", choices=["legacy", "numeric", "vision"], default="legacy",
+                        help="legacy: R history + 1 success / 1 failure labeled rollout; numeric / vision: see module doc")
     return parser.parse_args()
 
 
@@ -130,25 +134,62 @@ params[0]: <x0>, params[1]: <x1>, ..., params[{last}]: <x{last}>
 </param>"""
 
 
-def history_text(chain, T):
+PROMPT_NOTES = """You are optimizing a steering vector z for a pretrained robot manipulation policy (SmolVLA) in the LIBERO simulator.
+
+Task given to the robot: "{task}"
+
+z has {dim} continuous coordinates. It is added to the policy's internal activations (FiLM modulation of the action expert); z = 0 is the unmodified pretrained policy. The coordinates are abstract directions with no known meaning: infer their effects only from the evidence below, and move them independently (do not scale all coordinates together).
+Each candidate z is run as the SAME {k} rollouts (same initial scene, same {k} fixed random seeds), so differences between candidates come only from z. {feedback}
+Bounds: each coordinate in [-{box}, {box}] with one decimal digit. From earlier experiments, |z| (Euclidean norm) above about 3 often breaks the policy, while |z| around 1 to 3 can change behavior substantially.
+
+Evaluated candidates so far, with the notes you wrote after watching their rollouts:
+{history}
+
+Attached are {k} images: the {k} rollouts of the most recent candidate (cand {prev}), in seed order. Each image shows {frames} frames evenly spaced from the start to the end of that episode, top to bottom; each row = third-person camera (left) | wrist camera (right).
+
+Goal: make the robot complete the task in all {k} rollouts with as few new candidates as possible. This is candidate {n} of at most {budget}; propose ONE new z that has not been evaluated yet.
+
+Reason briefly. Then write a note on cand {prev} in free text (a few sentences; it is shown back to you next to cand {prev} in later rounds), and end your answer with exactly one parameter block:
+<note>
+...
+</note>
+<param>
+params[0]: <x0>, params[1]: <x1>, ..., params[{last}]: <x{last}>
+</param>"""
+
+FEEDBACK = {"numeric": "A candidate's score R is the number of rollouts out of {k} that complete the task.",
+            "vision": "There is no score: the only feedback is the rollout images."}
+
+
+def history_text(chain, T, feedback="legacy"):
     lines = []
     for c in chain.cands:
         z = ", ".join(f"{v:.1f}" for v in c["z"])
         steps = f"mean steps of successes {c['mean_steps']:.0f}" if c["rate"] > 0 else "all failed"
-        lines.append(f"cand {c['i']}: z = [{z}] -> R = {sum(c['success'])}/{len(c['success'])} ({steps})")
+        r = f" -> R = {sum(c['success'])}/{len(c['success'])} ({steps})"
+        if feedback == "legacy":
+            lines.append(f"cand {c['i']}: z = [{z}]{r}")
+            continue
+        nxt = chain.cands[c["i"] + 1] if c["i"] + 1 < len(chain.cands) else None  # its note was written next round
+        note = (nxt or {}).get("note") or ("(rollouts attached below)" if nxt is None else "(no note)")
+        lines.append(f"cand {c['i']}: z = [{z}]{r if feedback == 'numeric' else ''}\n  note: {note}")
     return "\n".join(lines)
 
 
-def rollout_image(views, steps, n_frames):
-    """n_frames evenly over the episode, stacked top to bottom; each row agentview | wrist, labeled."""
+def rollout_image(views, steps, n_frames, labels=True):
+    """n_frames evenly over the episode, stacked top to bottom; each row agentview | wrist, labeled with the step.
+    labels=False: no step labels, and the last frame is the frozen terminal state when it was captured."""
     T = min(len(views), (steps - 1) // VIEW_EVERY + 1)
+    if not labels and T < len(views):
+        T += 1
     idx = sorted({round(i * (T - 1) / (n_frames - 1)) for i in range(n_frames)})
     rows = []
     for i in idx:
         row = np.ascontiguousarray(views[i])
-        label = f"step {i * VIEW_EVERY}"
-        cv2.putText(row, label, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
-        cv2.putText(row, label, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+        if labels:
+            label = f"step {i * VIEW_EVERY}"
+            cv2.putText(row, label, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(row, label, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
         rows.append(row)
     return np.concatenate(rows, 0)
 
@@ -189,14 +230,23 @@ def vlm_propose(args, chain, task, T, out):
         return [(np.zeros(args.dim), {"source": "zero"})]
     n = len(chain.cands)
     last = chain.cands[-1]
-    shown = pick_rollouts(last)
-    images = [rollout_image(chain.last_views[k], last["steps"][k], args.frames) for k in shown] if chain.last_views else []
-    desc = [f"Image {j + 1}: rollout {k} of cand {last['i']} ({'SUCCESS at step ' + str(last['steps'][k]) if last['success'][k] else 'FAILED, ran ' + str(last['steps'][k]) + ' steps'})"
-            for j, k in enumerate(shown)] if images else []
-    img_text = ("Attached images show the most recent candidate (cand {}): {} frames over the episode, top to bottom, "
-                "each row = third-person camera (left) | wrist camera (right).\n{}\n").format(last["i"], args.frames, "\n".join(desc)) if images else ""
-    prompt = PROMPT.format(task=task, dim=args.dim, k=args.k, T=T, box=args.box, history=history_text(chain, T),
-                           images=img_text, n=n, budget=chain.budget, last=args.dim - 1)
+    if args.feedback == "legacy":
+        shown = pick_rollouts(last)
+        images = [rollout_image(chain.last_views[k], last["steps"][k], args.frames) for k in shown] if chain.last_views else []
+        desc = [f"Image {j + 1}: rollout {k} of cand {last['i']} ({'SUCCESS at step ' + str(last['steps'][k]) if last['success'][k] else 'FAILED, ran ' + str(last['steps'][k]) + ' steps'})"
+                for j, k in enumerate(shown)] if images else []
+        img_text = ("Attached images show the most recent candidate (cand {}): {} frames over the episode, top to bottom, "
+                    "each row = third-person camera (left) | wrist camera (right).\n{}\n").format(last["i"], args.frames, "\n".join(desc)) if images else ""
+        prompt = PROMPT.format(task=task, dim=args.dim, k=args.k, T=T, box=args.box, history=history_text(chain, T),
+                               images=img_text, n=n, budget=chain.budget, last=args.dim - 1)
+    else:  # all K rollouts in seed order, no outcome labels
+        images = [rollout_image(chain.last_views[k], last["steps"][k], args.frames, labels=False)
+                  for k in range(args.k)] if chain.last_views else []
+        prompt = PROMPT_NOTES.format(task=task, dim=args.dim, k=args.k, box=args.box, feedback=FEEDBACK[args.feedback].format(k=args.k),
+                                     history=history_text(chain, T, args.feedback), prev=last["i"], frames=args.frames,
+                                     n=n, budget=chain.budget, last=args.dim - 1)
+        if not images:  # resumed run: views of the last candidate were not kept
+            prompt = re.sub(r"Attached are .*?\n\n", f"(The rollout images of cand {last['i']} are not available.)\n\n", prompt, flags=re.S)
     d = out / "vlm" / chain.name
     d.mkdir(parents=True, exist_ok=True)
     (d / f"prompt_{n:03d}.txt").write_text(prompt)
@@ -221,8 +271,12 @@ def vlm_propose(args, chain, task, T, out):
         if tuple(z.tolist()) in seen:
             continue
         (d / f"response_{n:03d}.txt").write_text("\n\n".join(log))
-        return [(z, {"source": "vlm" if retry == 0 else f"vlm_retry{retry}", "latency": time.time() - t0,
-                     "usage": usage, "temperature": temp})]
+        meta = {"source": "vlm" if retry == 0 else f"vlm_retry{retry}", "latency": time.time() - t0,
+                "usage": usage, "temperature": temp}
+        if args.feedback != "legacy":  # note on the previous candidate, shown in later histories
+            notes = re.findall(r"<note\b[^>]*>(.*?)</note\s*>", content, flags=re.S | re.I)
+            meta["note"] = " ".join(notes[-1].split())[:1000] if notes else ""
+        return [(z, meta)]
     (d / f"response_{n:03d}.txt").write_text("\n\n".join(log))
     rng = np.random.default_rng([args.seed, chain.init, chain.rep, n])
     z = quantize(args.cem_sigma * rng.standard_normal(args.dim), args.box)
