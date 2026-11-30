@@ -260,6 +260,11 @@ def vlm_propose(args, chain, task, T, out):
         temp = min(1.0, args.temperature + 0.3 * retry)
         try:
             content, reasoning, usage = call_vlm(args, prompt, images, temp)
+        except requests.HTTPError as e:
+            if e.response is not None and e.response.status_code in (401, 403):
+                raise  # bad API key: never let the chain go on with random fallbacks
+            log.append(f"--- retry {retry} temp {temp:.2f}: error {e}")
+            continue
         except Exception as e:  # network / server errors: retry
             log.append(f"--- retry {retry} temp {temp:.2f}: error {e}")
             continue
