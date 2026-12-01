@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmolVLA z optimization from visual feedback</title>
+<script src="plotly.min.js"></script>
+<style>
+:root { --bg:#fcfcfb; --fg:#1b1b1a; --muted:#5f5e5a; --line:#e4e3df; --code:#f1f0ec; --acc:#2a78d6; --card:#ffffff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; } }
+:root[data-theme="dark"] { --bg:#161615; --fg:#e8e7e3; --muted:#a3a29d; --line:#33322f; --code:#22211f; --acc:#7fb0ef; }
+body { background:var(--bg); color:var(--fg); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+  max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:1.6em; margin-bottom:.3em; } h2 { font-size:1.2em; margin-top:2em; border-bottom:1px solid var(--line); padding-bottom:.2em; }
+a { color:var(--acc); } code { background:var(--code); padding:1px 4px; border-radius:3px; font-size:.9em; }
+table { border-collapse:collapse; margin:.8em 0; font-size:.85em; display:block; overflow-x:auto; }
+th, td { border:1px solid var(--line); padding:3px 7px; text-align:left; white-space:nowrap; }
+th { background:var(--code); }
+figure { margin:1.4em 0; } figure > div { background:#fff; border-radius:4px; overflow-x:auto; }
+figcaption { color:var(--muted); font-size:.87em; margin-top:.4em; }
+pre.vlm { background:var(--code); padding:.6em .9em; border-radius:4px; white-space:pre-wrap; font-size:.85em; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:800px) { .two { grid-template-columns:1fr; } }
+.key { border-left:3px solid var(--acc); padding:.2em .9em; margin:1em 0; }
+</style></head><body>
+<h1>SmolVLA z optimization on hard inits: VLM in context vs CEM (LIBERO-Object)</h1>
+<p>Follow-up to <a href="smolvla_steer2_object.html">steering round 2</a>. For one hard init state per task, how many
+candidate z does an optimizer need before the policy solves that init? Optimizers are compared on identical seeds:
+<h1>SmolVLA z optimization from visual feedback: Vision only vs Vision + label vs CEM (LIBERO-Object)</h1>
+<p>Follow-up to the <a href="smolvla_icl_object.html">ICL z-optimization report</a>. Can a VLM steer the policy on a hard
+init when its only feedback is what the robot did (rollout images), without being told the success rate? Each optimizer
+gets 20 candidate z per chain on the same 4 hard inits, with 10 paired chains per task.</p>
+
+<!--KEY-->
+
+<h2>Setup</h2>
+<ul>
+<li>Policy, steering and inits as in the ICL report: FiLM on action-expert layers 7, 15, 23, 31 with random W (seed 0),
+  α = 0.3, z ∈ [−1.5, 1.5]⁸ on a 0.1 grid. Inits t0 i4, t4 i7, t7 i6, t9 i3 (low z = 0 success).</li>
+<li><b>Chain</b> = one (init, repeat r) run; every candidate is evaluated on the chain's K = 8 fixed noise seeds; candidate 0 is
+  z = 0; a chain stops at 8/8 or after 20 candidates. Repeats r0–r9 per task and arm. The same (task, r) has the same seeds
+  in all arms and the same random signed permutation of the VLM's coordinates (<code>--perm</code>), so chains are paired.</li>
+<li>VLM: <code>qwen38-27b</code>, temperature 0.3, one z per round, up to 3 attempts, else a random z
+  (<code>fallback_random</code>).</li>
+<li>Sources: Vision only / Vision + label r0–r2 on t7 and t9 are the 2026-11-30 chains (10 candidates) resumed to 20; on
+  resume the last candidate is re-rolled (bit-identical on Sol) so its images are available again. CEM r0–r2 are the
+  2026-10-06 Sol chains (identical z = 0 rollouts on Sol today), cut at 20 candidates, which equals running them with
+  budget 20. Everything else ran in this round. All runs on Sol A100s.</li>
+</ul>
+<table>
+<tr><th>shown to the optimizer per round</th><th>Old VLM-PERM (reference)</th><th>Vision + label</th><th>Vision only</th><th>CEM</th></tr>
+<tr><td>task instruction text</td><td>yes</td><td>yes</td><td>yes</td><td>–</td></tr>
+<tr><td>all past z</td><td>yes</td><td>yes</td><td>yes</td><td>elites only</td></tr>
+<tr><td>score R (successes of 8) per past z</td><td>yes, + mean steps</td><td>yes, + mean steps</td><td><b>no</b></td><td>yes (ranking)</td></tr>
+<tr><td>rollout images of the last candidate</td><td>2 (one success, one failure)</td><td>all 8, seed order</td><td>all 8, seed order</td><td>–</td></tr>
+<tr><td>labels on images</td><td>SUCCESS / FAILED + step numbers</td><td>none</td><td>none</td><td>–</td></tr>
+<tr><td>own notes on past candidates</td><td>–</td><td>yes (free text, written after seeing the images)</td><td>yes</td><td>–</td></tr>
+</table>
+<figure><!--fig:example--></figure>
+
+<h2>Sample efficiency</h2>
+<figure><!--fig:best--><figcaption>Best success rate found so far vs candidates evaluated (x = 0 is z = 0); solved chains are
+carried at 1.0. Bold: mean over the chains of an arm, drawn up to the index every chain has reached. Dashed: old
+VLM-PERM (legacy prompt with R and two labeled images, r0–r2 only) for reference.</figcaption></figure>
+<figure><!--fig:solved--><figcaption>Fraction of chains that reached 8/8 (top) or ≥ 6/8 (bottom) within x candidates, per
+task and pooled over the 4 tasks.</figcaption></figure>
+<!--fig:summary-->
+<p>Table: best@n = mean best-so-far after candidates 0…n−1. "8/8 ≤ 9" = chains solved within the first 10 candidates.
+Median cands to 8/8 is the index where half the chains have reached 8/8 (&gt; 19 if fewer than half do). AUC = mean
+best-so-far over the 20 candidates (higher is better; one number for speed and level).</p>
+
+<h2>Paired comparison</h2>
+<figure><!--fig:paired--><figcaption>One point per (task, r): candidates until 8/8 for the two arms. Points above the
+diagonal: the x-axis arm was faster. &gt; 19 = never reached 8/8 within the budget.</figcaption></figure>
+<!--fig:pairs-->
+<p>Table: paired by (task, r). Unsolved chains count as 20 candidates. Wilcoxon signed-rank tests, two-sided, no
+correction for the 3 pairs × 5 groups.</p>
+
+<h2>VLM behaviour</h2>
+<!--fig:vlm-->
+<figure><!--fig:latency--></figure>
+
+<!--TAKEAWAYS-->
+</body></html>
