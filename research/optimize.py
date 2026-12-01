@@ -206,7 +206,7 @@ def call_vlm(args, prompt, images, temperature):
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(
             cv2.imencode(".jpg", img[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()).decode()}}
         for img in images]
-    r = requests.post(f"{API['base']}/chat/completions", timeout=(5, 300),
+    r = requests.post(f"{API['base']}/chat/completions", timeout=(5, 600),
                       headers={"Authorization": f"Bearer {API['key']}"},
                       json={"model": args.model, "messages": [{"role": "user", "content": content}],
                             "temperature": temperature, "max_tokens": args.max_tokens,
@@ -327,16 +327,11 @@ def main():
     B = args.batch_size
     views = args.method == "vlm" and not args.text_only
     pool = ThreadPoolExecutor(max(1, len(chains)))
-    while active := [c for c in chains if not c.done]:
-        t0 = time.time()
-        if args.method == "vlm":
-            props = list(pool.map(lambda c: vlm_propose(args, c, task, T, out), active))
-        else:
-            props = [cem_propose(args, c) for c in active]
-        t_prop = time.time() - t0
-        # episodes: (chain, candidate index in props, k)
+
+    def run(active, props):
+        """{(chain idx, candidate idx in props, k): (success, steps, views)}"""
         eps = [(ci, j, k) for ci, p in enumerate(props) for j in range(len(p)) for k in range(args.k)]
-        res = {e: None for e in eps}
+        res = {}
         for s in range(0, len(eps), B):
             batch = eps[s:s + B]
             pad = batch + [batch[0]] * (B - len(batch))
@@ -347,6 +342,24 @@ def main():
             for b, e in enumerate(batch):
                 res[e] = (bool(r["success"][b]), int(r["steps"][b]),
                           r["views"][b] if views else None)
+        return res, len(eps)
+
+    # resumed vlm chains: re-roll the last candidate (bit-identical on the same machine) to recover its images
+    if views and (resumed := [c for c in chains if c.cands and not c.done]):
+        res, _ = run(resumed, [[(np.array(c.cands[-1]["z"]), {})] for c in resumed])
+        for ci, c in enumerate(resumed):
+            rr = [res[(ci, 0, k)] for k in range(args.k)]
+            same = [x[1] for x in rr] == c.cands[-1]["steps"]
+            print(f"resume {c.name}: re-rolled cand {c.cands[-1]['i']}, steps {'match' if same else 'DIFFER'}", flush=True)
+            c.last_views = {k: rr[k][2] for k in range(args.k)}
+    while active := [c for c in chains if not c.done]:
+        t0 = time.time()
+        if args.method == "vlm":
+            props = list(pool.map(lambda c: vlm_propose(args, c, task, T, out), active))
+        else:
+            props = [cem_propose(args, c) for c in active]
+        t_prop = time.time() - t0
+        res, n_eps = run(active, props)
         for ci, (c, p) in enumerate(zip(active, props)):
             for j, (z, meta) in enumerate(p):
                 rr = [res[(ci, j, k)] for k in range(args.k)]
@@ -356,7 +369,7 @@ def main():
                        "mean_steps": float(np.mean(ok)) if ok else float(T), "t": time.time(), **meta})
                 c.last_views = {k: rr[k][2] for k in range(args.k)} if views else None
         msg = " ".join(f"{c.name}:{c.cands[-1]['rate']:.2f}/best {max(x['rate'] for x in c.cands):.2f}" for c in active)
-        print(f"round: {len(eps)} eps, propose {t_prop:.0f}s, total {time.time() - t0:.0f}s | {msg}", flush=True)
+        print(f"round: {n_eps} eps, propose {t_prop:.0f}s, total {time.time() - t0:.0f}s | {msg}", flush=True)
     print(f"all chains done -> {out}")
     env.close()
 
