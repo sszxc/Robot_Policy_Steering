@@ -205,11 +205,40 @@ def tables(A, out):
     for key in ("vision", "numeric"):
         cs = [c for ch in A[key].values() for c in ch["cands"] if c.get("source", "") != "zero"]
         src = [c.get("source", "") for c in cs]
+        bad = {"dup": 0, "noparam": 0, "error": 0}
+        for ch in A[key].values():
+            for k, v in rejected(ch).items():
+                bad[k] += v
         rows.append([ARMS[key][0], len(cs), sum(s.startswith("vlm_retry") for s in src),
-                     sum(s == "fallback_random" for s in src), sum(not c.get("note") for c in cs),
-                     f"{np.median([c['latency'] for c in cs]):.0f}" if cs else "–"])
-    table(out, "vlm", ["arm", "proposals", "accepted on a retry", "random fallbacks", "empty notes", "median latency [s]"],
-          rows)
+                     sum(s == "fallback_random" for s in src), bad["dup"], bad["noparam"], bad["error"],
+                     sum(not c.get("note") for c in cs), f"{np.median([c['latency'] for c in cs]):.0f}" if cs else "–"])
+    table(out, "vlm", ["arm", "proposals", "accepted on a retry", "random fallbacks", "rejected: already evaluated z",
+                       "rejected: no / bad &lt;param&gt;", "API errors", "empty notes", "median latency [s]"], rows)
+
+
+def rejected(ch):
+    """Rejected VLM attempts of a chain from its response logs (accepted final attempts are skipped)."""
+    n = {"dup": 0, "noparam": 0, "error": 0}
+    for f in sorted((ch["dir"] / "vlm" / ch["name"]).glob("response_*.txt")):
+        i = int(f.stem.split("_")[1])
+        if i >= len(ch["cands"]):  # not evaluated (yet)
+            continue
+        seen = {tuple(c["z"]) for c in ch["cands"][:i]}
+        parts = re.split(r"^--- retry \d+ temp [\d.]+", f.read_text(), flags=re.M)[1:]
+        if ch["cands"][i]["source"].startswith("vlm"):
+            parts = parts[:-1]
+        for part in parts:
+            if part.lstrip().startswith(": error"):
+                n["error"] += 1
+                continue
+            m = re.findall(r"<param\b[^>]*>(.*?)</param\s*>", part.split("--- content ---")[-1], flags=re.S | re.I)
+            vals = dict((int(a), float(b)) for a, b in re.findall(r"params\[(\d+)\]\s*:\s*([-+]?\d*\.?\d+)", m[-1])) if m else {}
+            if len(vals) < 8:
+                n["noparam"] += 1
+                continue
+            z = tuple(float(v) + 0.0 for v in np.round(np.clip([vals[d] for d in range(8)], -1.5, 1.5), 1))
+            n["dup" if z in seen else "noparam"] += 1
+    return n
 
 
 # ---------- what the VLM sees ----------
