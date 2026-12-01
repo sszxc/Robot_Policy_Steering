@@ -205,20 +205,20 @@ def tables(A, out):
     for key in ("vision", "numeric"):
         cs = [c for ch in A[key].values() for c in ch["cands"] if c.get("source", "") != "zero"]
         src = [c.get("source", "") for c in cs]
-        bad = {"dup": 0, "noparam": 0, "error": 0}
+        bad = {"dup": 0, "clip": 0, "noparam": 0, "error": 0}
         for ch in A[key].values():
             for k, v in rejected(ch).items():
                 bad[k] += v
         rows.append([ARMS[key][0], len(cs), sum(s.startswith("vlm_retry") for s in src),
-                     sum(s == "fallback_random" for s in src), bad["dup"], bad["noparam"], bad["error"],
+                     sum(s == "fallback_random" for s in src), bad["dup"], bad["clip"], bad["noparam"], bad["error"],
                      sum(not c.get("note") for c in cs), f"{np.median([c['latency'] for c in cs]):.0f}" if cs else "–"])
     table(out, "vlm", ["arm", "proposals", "accepted on a retry", "random fallbacks", "rejected: already evaluated z",
-                       "rejected: no / bad &lt;param&gt;", "API errors", "empty notes", "median latency [s]"], rows)
+                       "rejected: out of box, clipped onto an evaluated z", "rejected: no / bad &lt;param&gt;", "API errors", "empty notes", "median latency [s]"], rows)
 
 
 def rejected(ch):
     """Rejected VLM attempts of a chain from its response logs (accepted final attempts are skipped)."""
-    n = {"dup": 0, "noparam": 0, "error": 0}
+    n = {"dup": 0, "clip": 0, "noparam": 0, "error": 0}
     for f in sorted((ch["dir"] / "vlm" / ch["name"]).glob("response_*.txt")):
         i = int(f.stem.split("_")[1])
         if i >= len(ch["cands"]):  # not evaluated (yet)
@@ -236,8 +236,9 @@ def rejected(ch):
             if len(vals) < 8:
                 n["noparam"] += 1
                 continue
-            z = tuple(float(v) + 0.0 for v in np.round(np.clip([vals[d] for d in range(8)], -1.5, 1.5), 1))
-            n["dup" if z in seen else "noparam"] += 1
+            raw = np.array([vals[d] for d in range(8)])
+            z = tuple(float(v) + 0.0 for v in np.round(np.clip(raw, -1.5, 1.5), 1))
+            n[("clip" if np.abs(raw).max() > 1.5 else "dup") if z in seen else "noparam"] += 1
     return n
 
 

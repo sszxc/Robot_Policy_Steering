@@ -19,15 +19,24 @@ pre.vlm { background:var(--code); padding:.6em .9em; border-radius:4px; white-sp
 .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:800px) { .two { grid-template-columns:1fr; } }
 .key { border-left:3px solid var(--acc); padding:.2em .9em; margin:1em 0; }
 </style></head><body>
-<h1>SmolVLA z optimization on hard inits: VLM in context vs CEM (LIBERO-Object)</h1>
-<p>Follow-up to <a href="smolvla_steer2_object.html">steering round 2</a>. For one hard init state per task, how many
-candidate z does an optimizer need before the policy solves that init? Optimizers are compared on identical seeds:
 <h1>SmolVLA z optimization from visual feedback: Vision only vs Vision + label vs CEM (LIBERO-Object)</h1>
 <p>Follow-up to the <a href="smolvla_icl_object.html">ICL z-optimization report</a>. Can a VLM steer the policy on a hard
 init when its only feedback is what the robot did (rollout images), without being told the success rate? Each optimizer
 gets 20 candidate z per chain on the same 4 hard inits, with 10 paired chains per task.</p>
 
-<!--KEY-->
+<div class="key">
+<p><b>Key results</b> (40 paired chains per arm: 4 tasks × r0–r9, budget 20 candidates, 8 seeds per candidate)</p>
+<ul>
+<li><b>Vision + label is the strongest arm.</b> 32/40 chains reach 8/8 (CEM 24/40), median 9 candidates (CEM 14). Paired with
+  CEM it is faster in 22 chains, slower in 13, tied in 5 (Wilcoxon p = 0.017, uncorrected). The largest gap is on the hardest init:
+  t9 6/10 vs 1/10.</li>
+<li><b>Vision only, with no success signal at all, is as good as CEM, which sees the score.</b> 25/40 vs 24/40 chains reach 8/8,
+  AUC 0.724 vs 0.727 (p = 0.98). Rollout images alone carry enough signal to steer z on most inits.</li>
+<li><b>Vision only fails where its visual judgment fails.</b> On t0 it took a red box for the "alphabet soup" in 4/10 chains,
+  read a 7/8 candidate as "the blue can is grabbed in all 8 seeds, the red target stays on the table", steered toward the red
+  object and stayed at 0/8 for about 10 candidates. With the label the same chains all reach 8/8 (t0: 6/10 vs 10/10,
+  p = 0.039). Pooled, label vs no label is not significant (p = 0.22).</li>
+</ul></div>
 
 <h2>Setup</h2>
 <ul>
@@ -76,5 +85,28 @@ correction for the 3 pairs × 5 groups.</p>
 <!--fig:vlm-->
 <figure><!--fig:latency--></figure>
 
-<!--TAKEAWAYS-->
+<h2>Takeaways</h2>
+<ul>
+<li><b>z can be optimized from what the robot did, without a reward.</b> Vision only reaches 8/8 in 25/40 chains and ≥ 6/8
+  in 33/40, matching CEM, which ranks candidates by the true success count. On t9, where z = 0 succeeds 0.07, it solves
+  5/10 chains (CEM 1/10), all within the first 10 candidates.</li>
+<li><b>The success count still helps, but only where perception is wrong.</b> Adding R (Vision + label) raises 8/8 from 25 to
+  32 of 40 chains and best@20 from 0.86 to 0.94. Per task the gain sits almost entirely on t0 (6/10 → 10/10), the task where
+  the VLM misidentified the target object; on t4, t7 and t9 the two arms are within 1–2 chains of each other.</li>
+<li><b>Vision only failure modes.</b> (1) Wrong success judgment: a confident wrong reading of the scene (target object
+  identity on t0) turns the optimizer against the policy, and nothing in the loop can correct it. (2) It re-proposes z it
+  believes are already perfect: 23 attempts rejected for repeating an evaluated z and 6 for leaving the box (clipped onto an
+  evaluated z), 3 random fallbacks, vs 1 + 2 and 0 with the label. Retries raise the temperature but do not tell the VLM why
+  its z was rejected.</li>
+<li><b>Old prompt for reference.</b> On r0–r2 (12 chains) the old VLM-PERM prompt (R + two labeled images, no notes) solved
+  10/12, Vision + label and Vision only 9/12 each, CEM 6/12. Showing all 8 rollouts with notes is not clearly better than the
+  old prompt; n is small.</li>
+<li><b>Cost.</b> Median VLM latency 118–119 s per proposal (8 images, 11–12.5k prompt tokens, of which about 9.9k are image tokens),
+  in both VLM arms.</li>
+<li><b>Caveats.</b> One W, one init per task, one VLM, LIBERO-Object only. 8/8 is measured on the chain's own 8 seeds (no
+  held-out re-evaluation in this round). 15 paired tests without multiple-comparison correction. VLM sampling (temperature
+  0.3) is not reproducible.</li>
+<li><b>Next.</b> Held-out re-evaluation of every chain's best z; tell the VLM on a retry that its z was already evaluated;
+  ground the target object for Vision only (e.g. a reference crop of the object), then re-test t0; new tasks.</li>
+</ul>
 </body></html>
