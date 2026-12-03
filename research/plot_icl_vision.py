@@ -1,7 +1,7 @@
-"""Figures + tables for docs/results/smolvla_icl_vision.html: Vision only / Vision + label / CEM on the 4 hard inits,
+"""Figures + tables for docs/results/smolvla_icl_vision.html: Vision only / Vision + label / CEM / BO on the 4 hard inits,
 paired chains (same seeds and permutation per (task, rep)), budget 20. Old Sol VLM-PERM (legacy prompt) r0-r2 as reference.
 python -m research.plot_icl_vision NEW_ROOT OLD_ROOT --out FIG_DIR [--template T --page P]
-NEW_ROOT/t{T}/{vlm-perm-vision, vlm-perm-numeric, cem}/chains/*.jsonl; OLD_ROOT/t{T}/vlm-perm/... (old VLM-PERM).
+NEW_ROOT/t{T}/{vlm-perm-vision, vlm-perm-numeric, cem, bo}/chains/*.jsonl; OLD_ROOT/t{T}/vlm-perm/... (old VLM-PERM).
 """
 import argparse
 import base64
@@ -22,9 +22,10 @@ B = 20  # budget
 TASKS = {0: "t0 soup (init 4)", 4: "t4 ketchup (init 7)", 7: "t7 milk (init 6)", 9: "t9 orange juice (init 3)"}
 ARMS = {"vision": ("Vision only", "vlm-perm-vision", "#257de0"),
         "numeric": ("Vision + label", "vlm-perm-numeric", "#f47230"),
-        "cem": ("CEM", "cem", "#b07d00")}
+        "cem": ("CEM", "cem", "#b07d00"),
+        "bo": ("BO", "bo", "#8a4bd6")}
 OLD = ("Old VLM-PERM", "vlm-perm", "#00a37a")
-PAIRS = (("vision", "numeric"), ("vision", "cem"), ("numeric", "cem"))
+PAIRS = (("vision", "numeric"), ("vision", "cem"), ("numeric", "cem"), ("vision", "bo"), ("numeric", "bo"), ("cem", "bo"))
 
 
 def load(root, sub):
@@ -119,10 +120,12 @@ def fig_solved(A, out):
 
 
 def fig_paired(A, out):
-    fig = make_subplots(rows=1, cols=3, subplot_titles=[f"{ARMS[a][0]} vs {ARMS[b][0]}" for a, b in PAIRS])
+    fig = make_subplots(rows=(len(PAIRS) + 2) // 3, cols=3, subplot_titles=[f"{ARMS[a][0]} vs {ARMS[b][0]}" for a, b in PAIRS],
+                        vertical_spacing=0.14)
     rng = np.random.default_rng(0)
     sym = {0: "circle", 4: "triangle-up", 7: "diamond", 9: "square"}
-    for c, (a, b) in enumerate(PAIRS, 1):
+    for i, (a, b) in enumerate(PAIRS):
+        r, c = i // 3 + 1, i % 3 + 1
         for t in TASKS:
             keys = sorted(k for k in A[a] if k in A[b] and k[0] == t and A[a][k]["finished"] and A[b][k]["finished"])
             if not keys:
@@ -130,18 +133,18 @@ def fig_paired(A, out):
             x = np.array([cands_to(A[a][k]) for k in keys]) + rng.uniform(-0.25, 0.25, len(keys))
             y = np.array([cands_to(A[b][k]) for k in keys]) + rng.uniform(-0.25, 0.25, len(keys))
             fig.add_scatter(x=x, y=y, mode="markers", marker=dict(symbol=sym[t], size=9, color="#444", opacity=0.7),
-                            name=f"t{t}", legendgroup=f"t{t}", showlegend=c == 1, row=1, col=c,
+                            name=f"t{t}", legendgroup=f"t{t}", showlegend=i == 0, row=r, col=c,
                             text=[f"t{t} r{k[1]}" for k in keys],
                             hovertemplate="%{text}: %{x:.0f} vs %{y:.0f}<extra></extra>")
         fig.add_scatter(x=[0, B], y=[0, B], mode="lines", line=dict(color="#aaa", dash="dot"), showlegend=False,
-                        hoverinfo="skip", row=1, col=c)
-        fig.update_xaxes(title_text=ARMS[a][0], row=1, col=c)
-        fig.update_yaxes(title_text=ARMS[b][0], row=1, col=c)
+                        hoverinfo="skip", row=r, col=c)
+        fig.update_xaxes(title_text=ARMS[a][0], row=r, col=c)
+        fig.update_yaxes(title_text=ARMS[b][0], row=r, col=c)
     ticks = dict(range=[-0.8, B + 0.8], tickvals=[0, 5, 10, 15, B], ticktext=["0", "5", "10", "15", f"&gt;{B - 1}"])
     fig.update_xaxes(**ticks)
     fig.update_yaxes(**ticks)
     save(fig, out, "paired", title=f"Candidates until 8/8 per paired chain (same seeds and permutation); "
-                                   f"&gt;{B - 1} = not solved (jittered)", height=430)
+                                   f"&gt;{B - 1} = not solved (jittered)", height=820)
 
 
 def fig_latency(A, out):

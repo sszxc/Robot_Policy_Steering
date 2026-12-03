@@ -19,19 +19,24 @@ pre.vlm { background:var(--code); padding:.6em .9em; border-radius:4px; white-sp
 .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:800px) { .two { grid-template-columns:1fr; } }
 .key { border-left:3px solid var(--acc); padding:.2em .9em; margin:1em 0; }
 </style></head><body>
-<h1>SmolVLA z optimization from visual feedback: Vision only vs Vision + label vs CEM (LIBERO-Object)</h1>
+<h1>SmolVLA z optimization from visual feedback: Vision only vs Vision + label vs CEM vs BO (LIBERO-Object)</h1>
 <p>Follow-up to the <a href="smolvla_icl_object.html">ICL z-optimization report</a>. Can a VLM steer the policy on a hard
 init when its only feedback is what the robot did (rollout images), without being told the success rate? Each optimizer
-gets 20 candidate z per chain on the same 4 hard inits, with 10 paired chains per task.</p>
+gets 20 candidate z per chain on the same 4 hard inits, with 10 paired chains per task. Two black-box baselines see only
+the success count: CEM and Bayesian optimization (BO, added 2026-12-03).</p>
 
 <div class="key">
 <p><b>Key results</b> (40 paired chains per arm: 4 tasks × r0–r9, budget 20 candidates, 8 seeds per candidate)</p>
 <ul>
-<li><b>Vision + label is the strongest arm.</b> 32/40 chains reach 8/8 (CEM 24/40), median 9 candidates (CEM 14). Paired with
-  CEM it is faster in 22 chains, slower in 13, tied in 5 (Wilcoxon p = 0.017, uncorrected). The largest gap is on the hardest init:
-  t9 6/10 vs 1/10.</li>
-<li><b>Vision only, with no success signal at all, is as good as CEM, which sees the score.</b> 25/40 vs 24/40 chains reach 8/8,
-  AUC 0.724 vs 0.727 (p = 0.98). Rollout images alone carry enough signal to steer z on most inits.</li>
+<li><b>BO is the strongest arm, and the VLM's lead over CEM came mostly from CEM being weak.</b> A plain GP + expected
+  improvement on the success count reaches 8/8 in 34/40 chains, median 7 candidates, AUC 0.789. Paired with CEM (same first 5
+  candidates) it is faster in 27 chains, slower in 3, tied in 10 (p &lt; 0.001); on t9 7/10 vs 1/10.</li>
+<li><b>Vision + label is as good as BO</b> (32/40, median 9; paired 14 faster / 23 slower / 3 tied, p = 0.18) and clearly
+  better than CEM (faster in 22 chains, slower in 13, tied in 5, p = 0.017, uncorrected). The VLM with images and the score
+  does not beat a standard sample-efficient optimizer that sees only the score.</li>
+<li><b>Vision only, with no success signal at all, is as good as CEM, which sees the score</b>, but below BO. 25/40 vs 24/40
+  chains reach 8/8, AUC 0.724 vs 0.727 (p = 0.98); BO is faster in 25 of 40 paired chains, slower in 9 (p = 0.018). Rollout
+  images alone carry enough signal to steer z on most inits.</li>
 <li><b>Vision only fails where its visual judgment fails.</b> On t0 it took a red box for the "alphabet soup" in 4/10 chains,
   read a 7/8 candidate as "the blue can is grabbed in all 8 seeds, the red target stays on the table", steered toward the red
   object and stayed at 0/8 for about 10 candidates. With the label the same chains all reach 8/8 (t0: 6/10 vs 10/10,
@@ -47,19 +52,26 @@ gets 20 candidate z per chain on the same 4 hard inits, with 10 paired chains pe
   in all arms and the same random signed permutation of the VLM's coordinates (<code>--perm</code>), so chains are paired.</li>
 <li>VLM: <code>qwen38-27b</code>, temperature 0.3, one z per round, up to 3 attempts, else a random z
   (<code>fallback_random</code>).</li>
+<li>CEM: population 6, 2 elites, start N(0, 0.5²); candidate 0 = z = 0. BO: Gaussian process (Matern-5/2 kernel, one length
+  scale, BoTorch's default priors) on the success rate plus a bonus below 1/8 for fewer steps (CEM's ranking), expected
+  improvement, one z per round, maximized over a random pool on the 0.1 grid without evaluated z. BO's first 5 candidates are
+  CEM's first 5 (z = 0 + 4 draws of generation 0), so the two chains are identical up to candidate 4 (verified: same rollouts
+  in all 40 pairs) and differ only in how they search after that. BO and CEM do not use <code>--perm</code> (it does not change
+  a black-box optimizer).</li>
 <li>Sources: Vision only / Vision + label r0–r2 on t7 and t9 are the 2026-11-30 chains (10 candidates) resumed to 20; on
   resume the last candidate is re-rolled (bit-identical on Sol) so its images are available again. CEM r0–r2 are the
   2026-10-06 Sol chains (identical z = 0 rollouts on Sol today), cut at 20 candidates, which equals running them with
-  budget 20. Everything else ran in this round. All runs on Sol A100s.</li>
+  budget 20. BO ran on 2026-12-03 with the same batch size per repeat group. Everything else ran in this round. All runs on
+  Sol A100s.</li>
 </ul>
 <table>
-<tr><th>shown to the optimizer per round</th><th>Old VLM-PERM (reference)</th><th>Vision + label</th><th>Vision only</th><th>CEM</th></tr>
-<tr><td>task instruction text</td><td>yes</td><td>yes</td><td>yes</td><td>–</td></tr>
-<tr><td>all past z</td><td>yes</td><td>yes</td><td>yes</td><td>elites only</td></tr>
-<tr><td>score R (successes of 8) per past z</td><td>yes, + mean steps</td><td>yes, + mean steps</td><td><b>no</b></td><td>yes (ranking)</td></tr>
-<tr><td>rollout images of the last candidate</td><td>2 (one success, one failure)</td><td>all 8, seed order</td><td>all 8, seed order</td><td>–</td></tr>
-<tr><td>labels on images</td><td>SUCCESS / FAILED + step numbers</td><td>none</td><td>none</td><td>–</td></tr>
-<tr><td>own notes on past candidates</td><td>–</td><td>yes (free text, written after seeing the images)</td><td>yes</td><td>–</td></tr>
+<tr><th>shown to the optimizer per round</th><th>Old VLM-PERM (reference)</th><th>Vision + label</th><th>Vision only</th><th>CEM</th><th>BO</th></tr>
+<tr><td>task instruction text</td><td>yes</td><td>yes</td><td>yes</td><td>–</td><td>–</td></tr>
+<tr><td>all past z</td><td>yes</td><td>yes</td><td>yes</td><td>elites only</td><td>yes</td></tr>
+<tr><td>score R (successes of 8) per past z</td><td>yes, + mean steps</td><td>yes, + mean steps</td><td><b>no</b></td><td>yes (ranking)</td><td>yes, + mean steps</td></tr>
+<tr><td>rollout images of the last candidate</td><td>2 (one success, one failure)</td><td>all 8, seed order</td><td>all 8, seed order</td><td>–</td><td>–</td></tr>
+<tr><td>labels on images</td><td>SUCCESS / FAILED + step numbers</td><td>none</td><td>none</td><td>–</td><td>–</td></tr>
+<tr><td>own notes on past candidates</td><td>–</td><td>yes (free text, written after seeing the images)</td><td>yes</td><td>–</td><td>–</td></tr>
 </table>
 <figure><!--fig:example--></figure>
 
@@ -79,7 +91,7 @@ best-so-far over the 20 candidates (higher is better; one number for speed and l
 diagonal: the x-axis arm was faster. &gt; 19 = never reached 8/8 within the budget.</figcaption></figure>
 <!--fig:pairs-->
 <p>Table: paired by (task, r). Unsolved chains count as 20 candidates. Wilcoxon signed-rank tests, two-sided, no
-correction for the 3 pairs × 5 groups.</p>
+correction for the 6 pairs × 5 groups.</p>
 
 <h2>VLM behaviour</h2>
 <!--fig:vlm-->
@@ -87,6 +99,10 @@ correction for the 3 pairs × 5 groups.</p>
 
 <h2>Takeaways</h2>
 <ul>
+<li><b>With the score, a standard optimizer is the bar.</b> BO reaches 8/8 in 34/40 chains (CEM 24/40, Vision + label 32/40)
+  and has the best AUC on every task. It mostly searches locally: a new z is a median 0.57 from the best z so far (‖z‖ median
+  1.9, vs 1.4 for the random start points). CEM's 3 generations of 6 are too coarse for a budget of 20, so earlier "VLM beats
+  CEM" results overstate how much the VLM adds over black-box search.</li>
 <li><b>z can be optimized from what the robot did, without a reward.</b> Vision only reaches 8/8 in 25/40 chains and ≥ 6/8
   in 33/40, matching CEM, which ranks candidates by the true success count. On t9, where z = 0 succeeds 0.07, it solves
   5/10 chains (CEM 1/10), all within the first 10 candidates.</li>
@@ -104,8 +120,8 @@ correction for the 3 pairs × 5 groups.</p>
 <li><b>Cost.</b> Median VLM latency 118–119 s per proposal (8 images, 11–12.5k prompt tokens, of which about 9.9k are image tokens),
   in both VLM arms.</li>
 <li><b>Caveats.</b> One W, one init per task, one VLM, LIBERO-Object only. 8/8 is measured on the chain's own 8 seeds (no
-  held-out re-evaluation in this round). 15 paired tests without multiple-comparison correction. VLM sampling (temperature
-  0.3) is not reproducible.</li>
+  held-out re-evaluation in this round). VLM sampling (temperature
+  0.3) is not reproducible. BO's kernel and priors were not tuned on these tasks, and 30 paired tests are uncorrected.</li>
 <li><b>Next.</b> Held-out re-evaluation of every chain's best z; tell the VLM on a retry that its z was already evaluated;
   ground the target object for Vision only (e.g. a reference crop of the object), then re-test t0; new tasks.</li>
 </ul>
