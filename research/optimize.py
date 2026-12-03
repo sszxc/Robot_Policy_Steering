@@ -2,7 +2,8 @@
 
 A chain = (init, repeat). Every candidate z of a chain runs on the same K flow-noise seeds
 (seed + init + 1000 * (repeat * K + k), as research.run reps); candidate 0 is z = 0. --method vlm asks
-a VLM in context (history + frames of the last candidate; --text-only: history only), cem samples Gaussian generations.
+a VLM in context (history + frames of the last candidate; --text-only: history only), cem samples Gaussian generations,
+bo fits a GP to the simulator score and picks one expected-improvement candidate per round.
 --feedback numeric / vision: the VLM sees all K rollouts of the last candidate (unlabeled frames) and writes a free
 note shown back in its history; numeric also shows R per candidate, vision gives no score at all.
 Chains share the env batch and stop at K/K success or --budget candidates. Re-running into the
@@ -20,6 +21,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 import requests
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.optimize import minimize
+from scipy.stats import norm
 
 from platforms.paths import repo_root
 from research import rollout
@@ -30,7 +34,7 @@ from research.inject import INJECT
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     rollout.add_args(parser)
-    parser.add_argument("--method", choices=["vlm", "cem"], required=True)
+    parser.add_argument("--method", choices=["vlm", "cem", "bo"], required=True)
     parser.add_argument("--inits", default="0", help="comma list of init state ids")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--rep-start", type=int, default=0)
@@ -45,6 +49,7 @@ def parse_args():
     parser.add_argument("--cem-pop", type=int, default=6)
     parser.add_argument("--cem-elite", type=int, default=2)
     parser.add_argument("--cem-sigma", type=float, default=0.5)
+    parser.add_argument("--bo-init", type=int, default=5, help="bo initial design = first N points of CEM generation 0")
     parser.add_argument("--model", default="qwen38-27b")
     parser.add_argument("--temperature", type=float, default=0.3)
     parser.add_argument("--max-tokens", type=int, default=16384)
@@ -110,6 +115,67 @@ def cem_propose(args, chain):
     n_done = len(chain.cands) - g * args.cem_pop
     n = min(args.cem_pop, chain.budget - g * args.cem_pop)
     return [(z, {"source": "cem", "gen": g}) for z in Z[n_done:n]]
+
+
+# ---------- BO ----------
+
+def bo_y(c, T):
+    """score() as one number: the steps bonus (< 1/8) only breaks rate ties."""
+    return c["rate"] + 0.1 * (1 - c["mean_steps"] / T)
+
+
+def matern52(A, B, ls):
+    r = np.sqrt(5) * np.linalg.norm(A[:, None] - B[None], axis=-1) / ls
+    return (1 + r + r * r / 3) * np.exp(-r)
+
+
+def gp_fit(X, y, box):
+    """Isotropic Matern-5/2 GP, unit signal variance on standardized y, MAP (lengthscale, noise) under
+    BoTorch's default priors (Hvarfner et al. 2024): ls ~ LogNormal(sqrt2 + log(d)/2, sqrt3) in unit-cube units."""
+    loc = np.sqrt(2) + np.log(X.shape[1]) / 2 + np.log(2 * box)  # unit cube -> z units
+
+    def nlp(p):
+        ls, sn2 = np.exp(p)
+        L = np.linalg.cholesky(matern52(X, X, ls) + (sn2 + 1e-6) * np.eye(len(X)))
+        a = cho_solve((L, True), y)
+        return 0.5 * y @ a + np.log(np.diag(L)).sum() + (p[0] - loc) ** 2 / 6 + (p[1] + 4) ** 2 / 2
+
+    bounds = [(np.log(0.05), np.log(100.0)), (np.log(1e-4), 0.0)]
+    fits = [minimize(nlp, x0, bounds=bounds, method="L-BFGS-B") for x0 in ([loc, -4.0], [0.0, -4.0], [loc, -1.0])]
+    ls, sn2 = np.exp(min(fits, key=lambda f: f.fun).x)
+    L = np.linalg.cholesky(matern52(X, X, ls) + (sn2 + 1e-6) * np.eye(len(X)))
+    return ls, sn2, L, cho_solve((L, True), y)
+
+
+def bo_propose(args, chain, T):
+    """Initial design = the first --bo-init points of CEM generation 0 (z = 0 first; BO and CEM chains share them),
+    then one GP-EI candidate per round, maximized over a random pool on the 0.1 grid (evaluated z excluded)."""
+    n = len(chain.cands)
+    if n < args.bo_init:
+        rng = np.random.default_rng([args.seed, chain.init, chain.rep, 0])  # = cem_propose generation 0
+        Z = quantize(args.cem_sigma * rng.standard_normal((args.cem_pop, args.dim)), args.box)
+        Z[0] = 0
+        return [(z, {"source": "init"}) for z in Z[n:min(args.bo_init, chain.budget)]]
+    X = np.array([c["z"] for c in chain.cands])
+    y = np.array([bo_y(c, T) for c in chain.cands])
+    y = (y - y.mean()) / (y.std() or 1.0)
+    ls, sn2, L, alpha = gp_fit(X, y, args.box)
+    rng = np.random.default_rng([args.seed, chain.init, chain.rep, n, 11])
+    top = X[np.argsort(-y)[:3]]
+    P = [rng.uniform(-args.box, args.box, (4000, args.dim))]
+    P += [x + s * rng.standard_normal((500, args.dim)) for x in top for s in (0.2, 0.5)]
+    P = np.unique(quantize(np.concatenate(P), args.box), axis=0)
+    seen = {tuple(x) for x in X.tolist()}
+    P = P[[tuple(x) not in seen for x in P.tolist()]]
+    Ks = matern52(P, X, ls)
+    mu = Ks @ alpha
+    sd = np.sqrt(np.maximum(1 - (solve_triangular(L, Ks.T, lower=True) ** 2).sum(0), 1e-12))
+    best = (matern52(X, X, ls) @ alpha).max()  # incumbent = best posterior mean at evaluated z (noisy EI)
+    u = (mu - best) / sd
+    ei = (mu - best) * norm.cdf(u) + sd * norm.pdf(u)
+    j = int(np.argmax(ei))
+    return [(P[j], {"source": "bo", "ei": float(ei[j]), "mu": float(mu[j]), "sd": float(sd[j]),
+                    "ls": float(ls), "noise": float(sn2)})]
 
 
 # ---------- VLM ----------
@@ -356,6 +422,8 @@ def main():
         t0 = time.time()
         if args.method == "vlm":
             props = list(pool.map(lambda c: vlm_propose(args, c, task, T, out), active))
+        elif args.method == "bo":
+            props = [bo_propose(args, c, T) for c in active]
         else:
             props = [cem_propose(args, c) for c in active]
         t_prop = time.time() - t0
