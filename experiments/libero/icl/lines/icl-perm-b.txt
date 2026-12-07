@@ -1,0 +1,2 @@
+python -m research.optimize --policy $POLICY --repeats 3 --k 8 --budget 30 --batch-size 24 --task-id 9 --inits 3 --method vlm --perm --output-dir /scratch/xzhan742/thesis/results/smolvla/icl/t9/vlm-perm
+python -m research.optimize --policy $POLICY --repeats 3 --k 8 --budget 30 --batch-size 24 --task-id 4 --inits 7 --method vlm --perm --output-dir /scratch/xzhan742/thesis/results/smolvla/icl/t4/vlm-perm

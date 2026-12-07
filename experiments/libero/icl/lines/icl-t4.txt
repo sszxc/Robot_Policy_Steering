@@ -1,0 +1,2 @@
+python -m research.optimize --policy $POLICY --repeats 3 --k 8 --budget 30 --batch-size 24 --task-id 4 --inits 7 --method vlm --output-dir /scratch/xzhan742/thesis/results/smolvla/icl/t4/vlm
+python -m research.optimize --policy $POLICY --repeats 3 --k 8 --budget 30 --batch-size 24 --task-id 4 --inits 7 --method cem --output-dir /scratch/xzhan742/thesis/results/smolvla/icl/t4/cem
