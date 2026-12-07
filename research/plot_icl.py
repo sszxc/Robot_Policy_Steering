@@ -96,7 +96,7 @@ def fig_best(C, out):
             curves = [best_so_far(ch) for ch in chs]
             for ch, y in zip(chs, curves):
                 fig.add_scatter(x=np.arange(len(y)), y=y, mode="lines", line=dict(color=COL[m], width=1),
-                                opacity=0.35, name=label(ch), legendgroup=m + "_chain", showlegend=False,
+                                opacity=0.35, name=label(ch), legendgroup=m, showlegend=False,
                                 hovertemplate=label(ch) + " cand %{x}: best %{y:.3f}<extra></extra>", row=r, col=c)
             if chs:  # raw rate 25-75% over the chains still running at each index
                 X = np.arange(max(len(ch["rate"]) for ch in chs))
