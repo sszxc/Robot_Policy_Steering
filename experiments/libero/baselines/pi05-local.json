@@ -1,0 +1,16 @@
+{
+  "policy": {
+    "repo": "lerobot/pi05_libero_finetuned_v044",
+    "revision": "8e174154ef5f6c60a8da12ae99c303d8963138c1",
+    "weights_bytes": 7473096344
+  },
+  "tokenizer": {
+    "repo": "google/paligemma-3b-pt-224",
+    "revision": "35e4f46485b4d07967e7e9935bc3786aad50687c"
+  },
+  "assets": {
+    "repo": "lerobot/libero-assets",
+    "repo_type": "dataset",
+    "revision": "0b3ea86be5fe169d0fd036ae63d1070ec09e90f6"
+  }
+}
